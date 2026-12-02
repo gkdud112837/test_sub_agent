@@ -1,11 +1,13 @@
 """SNS 게시물 성과 데이터 정제기.
 
-사용: python clean.py [입력.xlsx] [출력.xlsx] [--year 2026]
+사용: python clean.py [입력.xlsx ...] [--year 2026]   (인자 없으면 파일 선택 창)
+exe: 파일을 exe 위에 드래그하거나, 더블클릭 후 파일 선택. 결과는 원본 옆 '원본명_정제.xlsx'.
 원칙: 완전 중복만 삭제하고, 나머지 문제 행은 지우지 않고 issue 컬럼에 사유를 남긴다.
 """
 import re
 import sys
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -156,13 +158,51 @@ def write(d, log, path):
                         cell.number_format = fmt
 
 
-if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    year = int(sys.argv[sys.argv.index("--year") + 1]) if "--year" in sys.argv else 2026
-    src = args[0] if args else "posts_raw.xlsx"
-    dst = args[1] if len(args) > 1 else "posts_clean.xlsx"
-    raw = pd.read_excel(src, dtype=object)  # dtype=object: 텍스트로 들어온 값도 그대로 받아 직접 해석
+def out_path(src):
+    """원본 옆에 '원본파일명_정제.xlsx'. 원본과 같은 경로가 되는 일은 없게 한다."""
+    p = Path(src)
+    dst = p.with_name(f"{p.stem}_정제.xlsx")
+    assert dst.resolve() != p.resolve()
+    return dst
+
+
+def run(src, year):
+    src = Path(src)
+    # dtype=object: 텍스트로 들어온 값도 그대로 받아 직접 해석. 원본은 읽기만 한다.
+    raw = (pd.read_csv(src, dtype=object, encoding="utf-8-sig") if src.suffix.lower() == ".csv"
+           else pd.read_excel(src, dtype=object))
     out, log = clean(raw, year)
+    dst = out_path(src)
     write(out, log, dst)
     print(log.to_string(index=False))
-    print(f"\n{len(raw)}행 → {len(out)}행, 분석 사용 {int(out['use_for_analysis'].sum())}행 → {dst}")
+    print(f"\n{len(raw)}행 → {len(out)}행, 분석 사용 {int(out['use_for_analysis'].sum())}행\n저장: {dst}")
+
+
+def pick_files():
+    from tkinter import Tk, filedialog
+    root = Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    files = filedialog.askopenfilenames(title="정제할 파일 선택",
+                                        filetypes=[("엑셀/CSV", "*.xlsx *.csv"), ("모든 파일", "*.*")])
+    root.destroy()
+    return list(files)
+
+
+if __name__ == "__main__":
+    year = int(sys.argv[sys.argv.index("--year") + 1]) if "--year" in sys.argv else 2026
+    # 드래그 앤 드롭하면 파일 경로가 인자로 들어오고, 없으면 파일 선택 창을 연다
+    files = [a for a in sys.argv[1:] if not a.startswith("--") and a != str(year)] or pick_files()
+    if not files:
+        print("선택한 파일이 없습니다.")
+    failed = 0
+    for f in files:
+        print(f"\n=== {f}")
+        try:
+            run(f, year)
+        except Exception as e:  # 한 파일이 실패해도 나머지는 계속 처리
+            failed += 1
+            print(f"실패: {type(e).__name__}: {e}")
+    if getattr(sys, "frozen", False):  # exe로 실행하면 창이 바로 닫히지 않게
+        input("\n엔터를 누르면 닫힙니다...")
+    sys.exit(1 if failed else 0)

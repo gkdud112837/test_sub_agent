@@ -3,7 +3,10 @@ from datetime import datetime
 
 import pandas as pd
 
-from clean import clean, parse_date, parse_num
+from clean import clean, out_path, parse_date, parse_num
+
+assert out_path(r"C:\data\posts_raw.xlsx").name == "posts_raw_정제.xlsx"
+assert out_path("a.csv").name == "a_정제.xlsx"
 
 T = pd.Timestamp
 assert parse_date("2026.1.2", 2026) == T(2026, 1, 2)
